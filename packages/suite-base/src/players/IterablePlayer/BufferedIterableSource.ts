@@ -124,6 +124,7 @@ class BufferedIterableSource<MessageType = unknown>
       const sourceIterator = this.#source.messageIterator({
         topics: args.topics,
         start: this.#readHead,
+        end: args.end,
         consumptionType: "partial",
       });
 
@@ -132,7 +133,7 @@ class BufferedIterableSource<MessageType = unknown>
       let readUntil = clampTime(
         addTime(this.#readHead, this.#readAheadDuration),
         this.#initResult.start,
-        this.#initResult.end,
+        args.end ?? this.#initResult.end,
       );
 
       for await (const result of sourceIterator) {
@@ -226,6 +227,18 @@ class BufferedIterableSource<MessageType = unknown>
 
   public loadedRanges(): Range[] {
     return this.#source.loadedRanges();
+  }
+
+  /**
+   * Moves the range of a live source: its start slides forward and its end grows. Iterators
+   * started before keep the end they were given.
+   */
+  public setRange(start: Time, end: Time): void {
+    if (!this.#initResult) {
+      throw new Error("Invariant: uninitialized");
+    }
+    this.#initResult = { ...this.#initResult, start, end };
+    this.#source.setRange(start, end);
   }
 
   public getCacheSize(): number {

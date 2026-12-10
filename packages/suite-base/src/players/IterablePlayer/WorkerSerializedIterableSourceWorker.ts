@@ -23,6 +23,7 @@ import type {
   MessageIteratorArgs,
   ISerializedIterableSource,
   Initialization,
+  LiveBounds,
 } from "./IIterableSource";
 import { IteratorCursor } from "./IteratorCursor";
 
@@ -109,6 +110,13 @@ export class WorkerSerializedIterableSourceWorker implements ISerializedIterable
       }
     }
     return sink.drain();
+  }
+
+  public async getLiveBounds(): Promise<LiveBounds> {
+    if (!this.#source.getLiveBounds) {
+      throw new Error("The source is not live");
+    }
+    return await this.#source.getLiveBounds();
   }
 
   public async terminate(): Promise<void> {
