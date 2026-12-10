@@ -20,6 +20,7 @@ import {
   fromMillis,
   fromNanoSec,
   fromSec,
+  subtract,
   toRFC3339String,
   toString,
 } from "@lichtblick/rostime";
@@ -98,6 +99,9 @@ const MEMORY_INFO_BUFFERED_MSGS = "Buffered messages";
 // not shift on every poll.
 const LIVE_START_STEP = fromSec(10);
 const LIVE_BOUNDS_ALERT = "live-bounds";
+// While a live session follows the live end, playback stays at most this far behind it. Playback
+// advances a frame at a time, so slow frames or a background tab would otherwise leave it behind.
+const LIVE_FOLLOW_SLACK = fromSec(1);
 
 const EMPTY_ARRAY = Object.freeze([]);
 
@@ -258,6 +262,9 @@ export class IterablePlayer implements Player {
   #iterEnd?: Time;
   // Wakes a play loop that waits at the live end.
   #liveEndGrew = new Condvar();
+  // Whether playback follows the live end: from opening at the end, or a seek to it, until a pause,
+  // a seek elsewhere, or another speed than 1.
+  #followingLive = false;
 
   /** Promise that resolves when the player is closed. Only used for testing currently */
   public readonly isClosed: Promise<void>;
@@ -353,6 +360,7 @@ export class IterablePlayer implements Player {
   }
 
   public pausePlayback(): void {
+    this.#followingLive = false;
     if (!this.#isPlaying) {
       return;
     }
@@ -369,7 +377,19 @@ export class IterablePlayer implements Player {
     }
   }
 
+  /** Whether playback from `time` follows the live end: a seek to the end goes live. */
+  #followsLive(time: Time): boolean {
+    return (
+      this.#live != undefined &&
+      this.#end != undefined &&
+      compare(time, subtract(this.#end, LIVE_FOLLOW_SLACK)) >= 0
+    );
+  }
+
   public setPlaybackSpeed(speed: number): void {
+    if (speed !== 1) {
+      this.#followingLive = false;
+    }
     this.#lastRangeMillis = undefined;
     this.#speed = speed;
 
@@ -385,6 +405,7 @@ export class IterablePlayer implements Player {
     if (this.#state === "preinit" || this.#state === "initialize") {
       log.debug(`Ignoring seek, state=${this.#state}`);
       this.#seekTarget = time;
+      this.#followingLive = this.#followsLive(time);
       return;
     }
 
@@ -394,6 +415,7 @@ export class IterablePlayer implements Player {
 
     // Limit seek to within the valid range
     const targetTime = clampTime(time, this.#start, this.#end);
+    this.#followingLive = this.#followsLive(targetTime);
 
     // We are already seeking to this time, no need to reset seeking
     if (this.#seekTarget && compare(this.#seekTarget, targetTime) === 0) {
@@ -661,6 +683,7 @@ export class IterablePlayer implements Player {
       // A live session opens at its end and plays.
       this.#live = initResult.live;
       if (this.#live) {
+        this.#followingLive = this.#seekTarget == undefined;
         this.#seekTarget ??= end;
         this.#isPlaying = true;
         this.#onPlaybackStarted();
@@ -1219,7 +1242,13 @@ export class IterablePlayer implements Player {
 
     // The end time when we want to stop reading messages and emit state for the tick
     // The end time is inclusive.
-    const targetTime = add(this.#currentTime, fromMillis(rangeMillis));
+    let targetTime = add(this.#currentTime, fromMillis(rangeMillis));
+    if (this.#followingLive) {
+      const behind = subtract(this.#end, LIVE_FOLLOW_SLACK);
+      if (compare(targetTime, behind) < 0) {
+        targetTime = behind;
+      }
+    }
     // A live iterator ends where it was created; the play loop moves on from there.
     const readEnd = this.#iterEnd ?? this.#end;
     const limit =

@@ -154,6 +154,45 @@ describe("IterablePlayer in a live session", () => {
     await player.isClosed;
   });
 
+  it("catches up when the end jumps ahead of playback that follows it", async () => {
+    const source = new LiveTestSource(0, 10, 40);
+    const { player, received, data, at } = open(source);
+    await until(() => data()?.isPlaying === true && at(10), "playback at the end");
+
+    // Thirty seconds at once: at 5x, playing them would outlast the wait.
+    source.bounds = { ...source.bounds, end: fromSec(40) };
+    await until(() => at(39), "playback within a second of the end");
+    // It skipped no message.
+    expect(received).toEqual(Array.from({ length: received.length }, (_, idx) => 100 + idx));
+
+    player.close();
+    await player.isClosed;
+  });
+
+  it("stops following after a seek back, and follows again after a seek to the end", async () => {
+    const source = new LiveTestSource(0, 10, 60);
+    const { player, data, at } = open(source);
+    await until(() => data()?.isPlaying === true && at(10), "playback at the end");
+    source.bounds = { ...source.bounds, end: fromSec(11) };
+    await until(() => at(11), "playback to follow the end");
+
+    player.seekPlayback(fromSec(5));
+    await until(() => data()?.isPlaying === true && !at(11), "the seek back");
+    source.bounds = { ...source.bounds, end: fromSec(40) };
+    await until(() => toSec(data()!.endTime) === 40, "the end to grow");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Playback keeps its own pace, a few seconds of data at 5x.
+    expect(at(15)).toBe(false);
+
+    player.seekPlayback(data()!.endTime);
+    await until(() => at(40), "the seek to the end");
+    source.bounds = { ...source.bounds, end: fromSec(60) };
+    await until(() => at(59), "playback within a second of the end");
+
+    player.close();
+    await player.isClosed;
+  });
+
   it("grows the end while paused, and slides the start no further than the playhead", async () => {
     const source = new LiveTestSource(0, 10, 40);
     const { player, data, at } = open(source);
