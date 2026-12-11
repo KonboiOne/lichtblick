@@ -139,6 +139,25 @@ class CachingIterableSource<MessageType = unknown>
     return this.#loadedRangesCache;
   }
 
+  /**
+   * Moves the range of a live source. Loaded ranges are reported against the new range, and
+   * blocks that end before the new start are dropped.
+   */
+  public setRange(start: Time, end: Time): void {
+    if (!this.#initResult) {
+      throw new Error("Invariant: uninitialized");
+    }
+    this.#initResult = { ...this.#initResult, start, end };
+    for (let idx = this.#cache.length - 1; idx >= 0; --idx) {
+      const block = this.#cache[idx]!;
+      if (compare(block.end, start) < 0) {
+        this.#totalSizeBytes -= block.size;
+        this.#cache.splice(idx, 1);
+      }
+    }
+    this.#recomputeLoadedRangeCache();
+  }
+
   public getCacheSize(): number {
     return this.#totalSizeBytes;
   }
