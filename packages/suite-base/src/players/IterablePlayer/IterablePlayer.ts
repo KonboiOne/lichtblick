@@ -95,9 +95,6 @@ const SEEK_ON_START_NS = BigInt(99 * 1e6);
 
 const MEMORY_INFO_BUFFERED_MSGS = "Buffered messages";
 
-// A live session's start slides forward in steps of at least this much, so the playback bar does
-// not shift on every poll.
-const LIVE_START_STEP = fromSec(10);
 const LIVE_BOUNDS_ALERT = "live-bounds";
 // While a live session follows the live end, playback stays at most this far behind it. Playback
 // advances a frame at a time, so slow frames or a background tab would otherwise leave it behind.
@@ -865,21 +862,18 @@ export class IterablePlayer implements Player {
       this.#end = bounds.end;
       changed = true;
     }
-    // The start never passes the playback position, so a paused session keeps its place.
-    let start = bounds.start;
-    for (const time of [this.#currentTime, this.#seekTarget]) {
-      if (time && compare(time, start) < 0) {
-        start = time;
-      }
-    }
-    if (compare(start, add(this.#start, LIVE_START_STEP)) >= 0) {
-      this.#start = start;
+    if (compare(bounds.start, this.#start) > 0) {
+      this.#start = bounds.start;
       changed = true;
     }
     if (!changed) {
       return;
     }
     this.#bufferImpl.setRange(this.#start, this.#end);
+    const position = this.#seekTarget ?? this.#currentTime;
+    if (position && compare(position, this.#start) < 0) {
+      this.seekPlayback(this.#start);
+    }
     this.#liveEndGrew.notifyAll();
     // While playing, each tick emits the new range.
     if (this.#state !== "play") {

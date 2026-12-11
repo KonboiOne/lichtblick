@@ -193,7 +193,7 @@ describe("IterablePlayer in a live session", () => {
     await player.isClosed;
   });
 
-  it("grows the end while paused, and slides the start no further than the playhead", async () => {
+  it("preserves a paused position until it expires, then seeks to the rolling start", async () => {
     const source = new LiveTestSource(0, 10, 40);
     const { player, data, at } = open(source);
     await until(() => data()?.isPlaying === true && at(10), "playback at the end");
@@ -204,14 +204,14 @@ describe("IterablePlayer in a live session", () => {
 
     source.bounds = { start: fromSec(5), end: fromSec(15), held: false };
     await until(() => toSec(data()!.endTime) === 15, "the end to grow while paused");
-    // Less than the 10-second step: the start stays.
-    expect(toSec(data()!.startTime)).toBe(0);
+    expect(toSec(data()!.startTime)).toBe(5);
+    expect(data()!.currentTime).toEqual(paused);
 
     source.bounds = { start: fromSec(25), end: fromSec(35), held: false };
     await until(() => toSec(data()!.endTime) === 35, "the end to grow again");
-    // The start slides, but stops at the paused playhead.
-    expect(data()!.startTime).toEqual(paused);
-    expect(data()!.currentTime).toEqual(paused);
+    await until(() => toSec(data()!.currentTime) === 25, "the expired position to advance");
+    expect(toSec(data()!.startTime)).toBe(25);
+    expect(data()!.isPlaying).toBe(false);
 
     player.close();
     await player.isClosed;
