@@ -124,7 +124,7 @@ export async function* mcapRecords(response: Response): AsyncGenerator<McapTypes
 /**
  * Reads one vehicle's telemetry from the Konboi playback service (`telemetry-api playback`).
  *
- * A historical session covers a range of up to an hour. A live session follows the service's
+ * A historical session covers the requested time range. A live session follows the service's
  * head: `getLiveBounds()` reports its range, and reads without an end stop at the last head it
  * reported. Message log times are capture times.
  */

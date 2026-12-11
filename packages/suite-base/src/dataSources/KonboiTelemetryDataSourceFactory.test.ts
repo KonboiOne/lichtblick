@@ -48,7 +48,7 @@ describe("konboi-telemetry data source URL", () => {
 });
 
 describe("konboi-telemetry session", () => {
-  it("is live, or a range of at most one hour", () => {
+  it("opens live and multi-hour historical sessions", () => {
     expect(parseTelemetrySession({ url: SERVICE, live: "1" }, REMOTE)).toEqual({
       url: SERVICE,
       vehicle: "hm0011",
@@ -59,7 +59,7 @@ describe("konboi-telemetry session", () => {
         {
           url: SERVICE,
           from: "2026-12-10T08:00:00Z",
-          to: "2026-12-10T09:00:00Z",
+          to: "2026-12-10T16:00:00Z",
         },
         REMOTE,
       ),
@@ -68,7 +68,7 @@ describe("konboi-telemetry session", () => {
       vehicle: "hm0011",
       live: false,
       from: fromRFC3339String("2026-12-10T08:00:00Z"),
-      to: fromRFC3339String("2026-12-10T09:00:00Z"),
+      to: fromRFC3339String("2026-12-10T16:00:00Z"),
     });
   });
 
@@ -85,15 +85,15 @@ describe("konboi-telemetry session", () => {
         from: "2026-12-10T08:00:00Z",
         to: "2026-12-10T08:00:00Z",
       },
-      "one hour",
+      "positive",
     ],
     [
       {
         url: SERVICE,
         from: "2026-12-10T08:00:00Z",
-        to: "2026-12-10T09:00:01Z",
+        to: "2026-12-10T07:59:59Z",
       },
-      "one hour",
+      "positive",
     ],
   ])("refuses %j", (params, message) => {
     expect(() => parseTelemetrySession(params, REMOTE)).toThrow(message);

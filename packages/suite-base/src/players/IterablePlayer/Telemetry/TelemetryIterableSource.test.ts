@@ -183,6 +183,27 @@ describe("TelemetryIterableSource", () => {
     expect(init.datatypes.has(SCHEMA_NAME)).toBe(true);
   });
 
+  it("reads directly at a seek near the end of an eight-hour session", async () => {
+    const end = START + 8n * 3600n * SECOND;
+    const seek = end - 5n * SECOND;
+    const { fetch, requests } = server({
+      catalog: () => json(catalog({ end: String(end) })),
+      messages: async () => new Response(await mcap([])),
+    });
+    const source = new TelemetryIterableSource({
+      url: URL_BASE,
+      from: String(START),
+      to: String(end),
+      live: false,
+      fetch,
+    });
+    await source.initialize();
+    await collect(source.messageIterator({ topics: topics("/a"), ...range(seek, end) }));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.url.searchParams.get("from")).toBe(String(seek));
+    expect(requests[1]!.url.searchParams.get("to")).toBe(String(end + 1n));
+  });
+
   it("reads a range in chunks of at most 30 seconds, with a stamp after each", async () => {
     const { fetch, requests } = server({
       catalog: () => json(catalog()),

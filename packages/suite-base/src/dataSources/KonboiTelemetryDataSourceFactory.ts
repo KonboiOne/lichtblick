@@ -16,7 +16,7 @@ import { Player } from "@lichtblick/suite-base/players/types";
 const PATH = /^\/v1\/vehicles\/([A-Za-z0-9_-]{1,128})$/;
 // The playback service's Tailscale name, `telemetry-playback[-<suffix>].<tailnet>.ts.net`.
 const HOST = /^telemetry-playback(?:-[a-z0-9-]+)?\.[a-z0-9-]+\.ts\.net$/;
-const MAX_RANGE_NS = 3600n * 1_000_000_000n;
+const MAX_PRELOAD_SPAN_NS = 3600n * 1_000_000_000n;
 
 type UrlOptions = {
   /** Also accept a service on localhost over HTTP. By default, only in a development build. */
@@ -54,7 +54,7 @@ export type TelemetrySession =
 
 /**
  * Reads a session from the `ds.*` parameters: `url`, and either `live=1` or an RFC 3339 `from`
- * and `to` at most one hour apart.
+ * and `to`.
  */
 export function parseTelemetrySession(
   params: Record<string, string | undefined>,
@@ -80,8 +80,8 @@ export function parseTelemetrySession(
     throw new Error("from and to must be RFC 3339 times");
   }
   const span = toNanoSec(end) - toNanoSec(start);
-  if (span <= 0n || span > MAX_RANGE_NS) {
-    throw new Error("The time range must be positive and at most one hour");
+  if (span <= 0n) {
+    throw new Error("The time range must be positive");
   }
   return { url, vehicle, live: false, from: start, to: end };
 }
@@ -137,7 +137,8 @@ export default class KonboiTelemetryDataSourceFactory implements IDataSourceFact
         ? { url: session.url, live: "1" }
         : { url: session.url, from: args.params.from!, to: args.params.to! },
       sourceId: this.id,
-      enablePreload: !session.live,
+      enablePreload:
+        !session.live && toNanoSec(session.to) - toNanoSec(session.from) <= MAX_PRELOAD_SPAN_NS,
       readAheadDuration: { sec: 10, nsec: 0 },
     });
   }
