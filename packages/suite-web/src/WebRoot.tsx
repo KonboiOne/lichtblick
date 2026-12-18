@@ -14,6 +14,7 @@ import {
   FoxgloveWebSocketDataSourceFactory,
   IDataSourceFactory,
   IdbExtensionLoader,
+  KonboiTelemetryDataSourceFactory,
   McapLocalDataSourceFactory,
   RemoteDataSourceFactory,
   RecordsIngestorDataSourceFactory,
@@ -80,6 +81,7 @@ export function WebRoot(props: {
       new McapLocalDataSourceFactory(),
       new RemoteDataSourceFactory(),
       new RecordsIngestorDataSourceFactory(),
+      new KonboiTelemetryDataSourceFactory(),
     ];
 
     return props.dataSources ?? sources;

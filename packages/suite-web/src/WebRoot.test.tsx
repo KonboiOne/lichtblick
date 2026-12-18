@@ -26,6 +26,7 @@ jest.mock("@lichtblick/suite-base", () => {
     McapLocalDataSourceFactory: Stub,
     RemoteDataSourceFactory: Stub,
     RecordsIngestorDataSourceFactory: Stub,
+    KonboiTelemetryDataSourceFactory: Stub,
     Ros1LocalBagDataSourceFactory: Stub,
     Ros2LocalBagDataSourceFactory: Stub,
     RosbridgeDataSourceFactory: Stub,

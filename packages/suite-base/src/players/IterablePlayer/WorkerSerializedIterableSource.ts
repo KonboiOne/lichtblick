@@ -20,6 +20,7 @@ import type {
   IterableSourceInitializeArgs,
   ISerializedIterableSource,
   Initialization,
+  LiveBounds,
 } from "./IIterableSource";
 import type { SourceWorkerRemote, TelemetryBridge } from "./WorkerSerializedIterableSource.types";
 import type { WorkerSerializedIterableSourceWorker } from "./WorkerSerializedIterableSourceWorker";
@@ -251,6 +252,13 @@ export class WorkerSerializedIterableSource implements ISerializedIterableSource
     };
 
     return cursor;
+  }
+
+  public async getLiveBounds(): Promise<LiveBounds> {
+    if (this.#sourceWorkerRemote == undefined) {
+      throw new Error(`WorkerIterableSource is not initialized`);
+    }
+    return await this.#sourceWorkerRemote.getLiveBounds();
   }
 
   public async terminate(): Promise<void> {

@@ -207,6 +207,9 @@ export type PlayerStateActiveData = {
   // A map of topic names to the set of publisher IDs publishing each topic.
   publishedTopics?: Map<string, Set<string>>;
 
+  // True when the data source is live: `endTime` grows as data arrives and playback follows it.
+  isLive?: boolean;
+
   // A map of topic names to the set of subscriber IDs subscribed to each topic.
   subscribedTopics?: Map<string, Set<string>>;
 

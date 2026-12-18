@@ -21,6 +21,17 @@ export type TopicWithDecodingInfo = Topic & {
   schemaData?: Uint8Array;
 };
 
+/**
+ * The range a live source can serve now. `end` is the newest time the source has complete data
+ * for (the live head); `start` is the oldest time a live session keeps.
+ */
+export type LiveBounds = {
+  start: Time;
+  end: Time;
+  /** True while the source holds its end still, for example while it repairs missed data. */
+  held: boolean;
+};
+
 export type Initialization = {
   start: Time;
   end: Time;
@@ -35,6 +46,14 @@ export type Initialization = {
   publishersByTopic: Map<string, Set<string>>;
 
   alerts: PlayerAlert[];
+
+  /**
+   * Set by a live source: its end grows as data arrives. The player then polls
+   * `getLiveBounds()` every `pollMs` milliseconds and follows the end while playing.
+   */
+  live?: {
+    pollMs: number;
+  };
 };
 
 export type MessageIteratorArgs = {
@@ -197,6 +216,11 @@ export interface IIterableSource<MessageType = unknown> {
   getStart?: () => Time | undefined;
 
   getEnd?: () => Time | undefined;
+
+  /**
+   * Implemented by live sources (see `Initialization.live`): the range the source can serve now.
+   */
+  getLiveBounds?: () => Promise<LiveBounds>;
 
   /**
    * Optional method a data source can implement to cleanup resources. The player will call this

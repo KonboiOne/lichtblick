@@ -56,11 +56,13 @@ import { useWorkspaceActions } from "@lichtblick/suite-base/context/Workspace/us
 import { Player, PlayerPresence } from "@lichtblick/suite-base/players/types";
 import BroadcastManager from "@lichtblick/suite-base/util/broadcast/BroadcastManager";
 
+import { GoLiveButton } from "./GoLiveButton";
 import PlaybackTimeDisplay from "./PlaybackTimeDisplay";
 import { RepeatAdapter } from "./RepeatAdapter";
 import Scrubber from "./Scrubber";
 
 const selectPresence = (ctx: MessagePipelineContext) => ctx.playerState.presence;
+const selectIsLive = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.isLive === true;
 const selectEventsSupported = (store: EventsStore) => store.eventsSupported;
 const selectPlaybackRepeat = (store: WorkspaceContextStore) => store.playbackControls.repeat;
 
@@ -82,6 +84,8 @@ export default function PlaybackControls({
   getTimeInfo,
 }: PlaybackControlsProps): React.JSX.Element {
   const presence = useMessagePipeline(selectPresence);
+  // A live session's end keeps growing: playback waits there, and does not loop to the start.
+  const isLive = useMessagePipeline(selectIsLive);
 
   const { classes, cx } = useStyles();
   const repeat = useWorkspaceStore(selectPlaybackRepeat);
@@ -109,7 +113,7 @@ export default function PlaybackControls({
       });
     } else {
       // if we are at the end, we need to go back to start
-      if (current && end && start && compare(current, end) >= 0) {
+      if (!isLive && current && end && start && compare(current, end) >= 0) {
         seek(start);
       }
       play();
@@ -119,7 +123,7 @@ export default function PlaybackControls({
         time: current!,
       });
     }
-  }, [isPlaying, pause, getTimeInfo, play, seek]);
+  }, [isPlaying, isLive, pause, getTimeInfo, play, seek]);
 
   const { seekForwardAction, seekBackwardAction } = useDirectionalSeek({
     seek,
@@ -149,7 +153,7 @@ export default function PlaybackControls({
 
   return (
     <>
-      <RepeatAdapter play={play} seek={seek} repeatEnabled={repeat} />
+      <RepeatAdapter play={play} seek={seek} repeatEnabled={repeat && !isLive} />
       <KeyListener global keyDownHandlers={keyDownHandlers} />
       <div className={classes.root}>
         <div className={classes.scrubberWrapper}>
@@ -225,14 +229,17 @@ export default function PlaybackControls({
             />
           </Stack>
           <Stack direction="row" flex={1} alignItems="center" justifyContent="flex-end" gap={0.5}>
+            <GoLiveButton play={play} seek={seek} getTimeInfo={getTimeInfo} />
             <SyncInstanceToggle />
-            <HoverableIconButton
-              size="small"
-              title="Loop playback"
-              color={repeat ? "primary" : "inherit"}
-              onClick={toggleRepeat}
-              icon={repeat ? <ArrowRepeatAll20Regular /> : <ArrowRepeatAllOff20Regular />}
-            />
+            {!isLive && (
+              <HoverableIconButton
+                size="small"
+                title="Loop playback"
+                color={repeat ? "primary" : "inherit"}
+                onClick={toggleRepeat}
+                icon={repeat ? <ArrowRepeatAll20Regular /> : <ArrowRepeatAllOff20Regular />}
+              />
+            )}
             <PlaybackSpeedControls />
           </Stack>
         </Stack>
