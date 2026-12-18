@@ -221,3 +221,22 @@ describe("WorkerSerializedIterableSourceWorker telemetry", () => {
     });
   });
 });
+
+describe("WorkerSerializedIterableSourceWorker.getMessageCursor", () => {
+  it("gives the source the reader's abort signal", () => {
+    // A live read that waits for new data must stop when its reader aborts.
+    const messageIterator = jest.fn(async function* () {});
+    const source = {
+      sourceType: "serialized",
+      initialize: jest.fn(),
+      messageIterator,
+      getBackfillMessages: jest.fn(),
+    } as unknown as ISerializedIterableSource;
+    const worker = new WorkerSerializedIterableSourceWorker(source);
+    const abort = new AbortController();
+
+    worker.getMessageCursor({ topics: new Map() }, abort.signal);
+
+    expect(messageIterator).toHaveBeenCalledWith({ topics: new Map(), abort: abort.signal });
+  });
+});

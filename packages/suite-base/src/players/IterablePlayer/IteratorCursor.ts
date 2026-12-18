@@ -72,10 +72,12 @@ class IteratorCursor<MessageType = unknown> implements IMessageCursor<MessageTyp
       if (result.type === "alert") {
         break;
       }
-      if (result.type === "stamp" && compare(result.stamp, cutoffTime) > 0) {
+      // A stamp says the source has read up to that time. A live source may then wait for new
+      // data, so the batch returns now instead of with the next result.
+      if (result.type === "stamp") {
         break;
       }
-      if (result.type === "message-event" && compare(result.msgEvent.receiveTime, cutoffTime) > 0) {
+      if (compare(result.msgEvent.receiveTime, cutoffTime) > 0) {
         break;
       }
     }

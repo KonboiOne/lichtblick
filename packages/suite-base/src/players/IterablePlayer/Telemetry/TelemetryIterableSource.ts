@@ -125,8 +125,9 @@ export async function* mcapRecords(response: Response): AsyncGenerator<McapTypes
  * Reads one vehicle's telemetry from the Konboi playback service (`telemetry-api playback`).
  *
  * A historical session covers the requested time range. A live session follows the service's
- * head: `getLiveBounds()` reports its range, and reads without an end stop at the last head it
- * reported. Message log times are capture times.
+ * head: `getLiveBounds()` reports its range. A live read without an end follows the head until its
+ * reader stops or aborts it, and a read without a start begins at the oldest time the session
+ * keeps. Message log times are capture times.
  */
 export class TelemetryIterableSource implements ISerializedIterableSource {
   public readonly sourceType = "serialized";
@@ -141,6 +142,8 @@ export class TelemetryIterableSource implements ISerializedIterableSource {
   #end?: Time;
   #snapshot?: string;
   readonly #topics = new Set<string>();
+  /** Live reads waiting for the head to move. */
+  readonly #headWaiters = new Set<() => void>();
 
   public constructor(options: TelemetrySourceOptions) {
     this.#url = options.url.replace(/\/+$/, "");
@@ -214,43 +217,66 @@ export class TelemetryIterableSource implements ISerializedIterableSource {
     const topics = this.#requested(args.topics);
     const start = args.start ?? this.#start;
     const end = args.end ?? this.#end;
-    if (topics.length === 0 || !start || !end || compare(start, end) > 0) {
+    // A live read without an end follows the head. Range panels read this way, so that they keep
+    // up with the data instead of stopping where the head was when they subscribed.
+    const follow = this.#live && args.end == undefined;
+    if (topics.length === 0 || !start || !end || (!follow && compare(start, end) > 0)) {
       return;
     }
     const abort = new AbortController();
+    const stop = () => {
+      abort.abort();
+    };
+    args.abort?.addEventListener("abort", stop, { once: true });
     try {
       let from = toNanoSec(start);
-      // The service reads [from, to); iterator ends are inclusive.
-      const stop = toNanoSec(end) + 1n;
-      while (from < stop) {
-        const to = from + CHUNK_NS < stop ? from + CHUNK_NS : stop;
-        const response = await this.#get(
-          "messages",
-          {
-            topics: topics.join(","),
-            from: String(from),
-            to: String(to),
-            ...this.#pinned(),
-          },
-          abort.signal,
-        );
-        let next: bigint | undefined;
-        for await (const item of this.#messages(response)) {
-          if (item.type === "next") {
-            next = item.next;
-          } else {
-            yield { type: "message-event", msgEvent: item.event };
+      for (;;) {
+        // The service reads [from, to); iterator ends are inclusive.
+        const until = toNanoSec(follow ? (this.#end ?? end) : end) + 1n;
+        while (from < until) {
+          const to = from + CHUNK_NS < until ? from + CHUNK_NS : until;
+          const response = await this.#get(
+            "messages",
+            {
+              topics: topics.join(","),
+              from: String(from),
+              to: String(to),
+              ...this.#pinned(),
+            },
+            abort.signal,
+          );
+          let next: bigint | undefined;
+          for await (const item of this.#messages(response)) {
+            if (item.type === "next") {
+              next = item.next;
+            } else {
+              yield { type: "message-event", msgEvent: item.event };
+            }
           }
+          // A response cut by the service's size cap says where to continue.
+          const reached = next ?? to;
+          if (reached <= from) {
+            throw new Error("The playback service did not advance through the range");
+          }
+          yield { type: "stamp", stamp: fromNanoSec(reached - 1n) };
+          from = reached;
         }
-        // A response cut by the service's size cap says where to continue.
-        const reached = next ?? to;
-        if (reached <= from) {
-          throw new Error("The playback service did not advance through the range");
+        if (!follow) {
+          return;
         }
-        yield { type: "stamp", stamp: fromNanoSec(reached - 1n) };
-        from = reached;
+        await this.#headPasses(from - 1n, abort.signal);
+        if (abort.signal.aborted) {
+          return;
+        }
       }
+    } catch (error) {
+      // A reader that aborts during a request ends the read; the request fails because of it.
+      if (args.abort?.aborted === true) {
+        return;
+      }
+      throw error;
     } finally {
+      args.abort?.removeEventListener("abort", stop);
       abort.abort();
     }
   }
@@ -287,8 +313,16 @@ export class TelemetryIterableSource implements ISerializedIterableSource {
       end: fromNanoSec(BigInt(head.head)),
       held: head.held,
     };
+    // Reads without a start then begin in the current window, not at the session's first start,
+    // whose data the service no longer buffers.
+    if (!this.#start || compare(bounds.start, this.#start) > 0) {
+      this.#start = bounds.start;
+    }
     if (!this.#end || compare(bounds.end, this.#end) > 0) {
       this.#end = bounds.end;
+      for (const wake of [...this.#headWaiters]) {
+        wake();
+      }
     }
     return bounds;
   }
@@ -299,6 +333,24 @@ export class TelemetryIterableSource implements ISerializedIterableSource {
 
   public getEnd(): Time | undefined {
     return this.#end;
+  }
+
+  /**
+   * Waits until the live head passes `reached`, or until `signal` aborts. The player calls
+   * `getLiveBounds()` on every poll, which moves the head.
+   */
+  async #headPasses(reached: bigint, signal: AbortSignal): Promise<void> {
+    while (!signal.aborted && (this.#end == undefined || toNanoSec(this.#end) <= reached)) {
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          this.#headWaiters.delete(wake);
+          signal.removeEventListener("abort", wake);
+          resolve();
+        };
+        this.#headWaiters.add(wake);
+        signal.addEventListener("abort", wake, { once: true });
+      });
+    }
   }
 
   /** The topics of a selection that the service serves, in a stable order. */

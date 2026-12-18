@@ -27,6 +27,7 @@ type MessagePipelineMockData = {
   currentTime?: Time;
   startTime?: Time;
   endTime?: Time;
+  isLive?: boolean;
   topicStats?: Map<
     string,
     { numMessages: number; firstMessageTime?: Time; lastMessageTime?: Time }
@@ -114,6 +115,7 @@ function setup(options: SetupOptions = {}) {
   const {
     startTime,
     endTime,
+    isLive,
     pausePlayback = jest.fn(),
     seekPlayback = jest.fn(),
     messages = [],
@@ -131,6 +133,7 @@ function setup(options: SetupOptions = {}) {
           currentTime,
           startTime,
           endTime,
+          isLive,
           topicStats,
         },
       },
@@ -970,6 +973,37 @@ describe("useTopicMessageNavigation", () => {
 
       // Then - error should be caught even if it's not an Error instance
       expect(result.current.isNavigating).toBe(false);
+    });
+  });
+
+  describe("in a live session", () => {
+    it("stops its searches at the current end", async () => {
+      // A live read without an end follows the head and never finishes.
+      const t1: Time = { sec: 1, nsec: 0 };
+      const t2: Time = { sec: 2, nsec: 0 };
+      const endTime: Time = { sec: 3, nsec: 0 };
+      const topicName = `/${BasicBuilder.string()}`;
+
+      const { result, seekPlayback, getBatchIterator } = setup({
+        topicName,
+        selected: true,
+        pipelineData: {
+          isLive: true,
+          currentTime: t1,
+          endTime,
+          topicStats: new Map([[topicName, { numMessages: 2 }]]),
+          messages: [t1, t2],
+        },
+      });
+
+      await act(async () => {
+        await result.current.handleNextMessage();
+      });
+
+      // Boundary discovery, then the next-message search.
+      expect(getBatchIterator).toHaveBeenCalledWith(topicName, { end: endTime });
+      expect(getBatchIterator).toHaveBeenCalledWith(topicName, { start: t1, end: endTime });
+      expect(seekPlayback).toHaveBeenCalledWith(t2);
     });
   });
 });

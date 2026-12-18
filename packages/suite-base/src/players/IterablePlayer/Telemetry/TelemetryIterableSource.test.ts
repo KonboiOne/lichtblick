@@ -434,49 +434,133 @@ describe("TelemetryIterableSource", () => {
     }
   });
 
-  it("follows the live head", async () => {
-    let head = START + 10n * SECOND;
-    const { fetch, requests } = server({
-      catalog: () =>
-        json(
-          catalog({
-            start: String(START),
-            end: String(head),
-            live: { poll_ms: 1000, window_ns: String(900n * SECOND) },
+  describe("in a live session", () => {
+    /** A live service whose head the test moves. Each read returns one message at its start. */
+    async function live(
+      state: { head: bigint; start?: bigint },
+      messages: Route = async (url) =>
+        new Response(await mcap([{ topic: "/a", time: BigInt(url.searchParams.get("from")!) }])),
+    ) {
+      const { fetch, requests } = server({
+        catalog: () =>
+          json(
+            catalog({
+              start: String(START),
+              end: String(state.head),
+              live: { poll_ms: 1000, window_ns: String(900n * SECOND) },
+            }),
+          ),
+        head: () =>
+          json({
+            head: String(state.head),
+            start: String(state.start ?? state.head - 900n * SECOND),
+            held: true,
           }),
-        ),
-      head: () =>
-        json({
-          head: String(head),
-          start: String(head - 900n * SECOND),
-          held: true,
-        }),
-      messages: async () => new Response(await mcap([])),
-    });
-    const source = new TelemetryIterableSource({
-      url: URL_BASE,
-      live: true,
-      fetch,
-    });
-    const init = await source.initialize();
-    expect(requests[0]!.url.search).toBe("?live=1");
-    expect(init.live).toEqual({ pollMs: 1000 });
-    expect(init.name).toBe("hm0011 (live)");
+        messages,
+      });
+      const source = new TelemetryIterableSource({
+        url: URL_BASE,
+        live: true,
+        fetch,
+      });
+      const init = await source.initialize();
+      const reads = () =>
+        requests
+          .filter(({ url }) => url.pathname.endsWith("/messages"))
+          .map(({ url }) => [url.searchParams.get("from"), url.searchParams.get("to")]);
+      return { source, init, requests, reads };
+    }
 
-    head += 5n * SECOND;
-    expect(await source.getLiveBounds()).toEqual({
-      start: fromNanoSec(head - 900n * SECOND),
-      end: fromNanoSec(head),
-      held: true,
+    it("opens the session and reports the head", async () => {
+      const state = { head: START + 10n * SECOND };
+      const { source, init, requests } = await live(state);
+      expect(requests[0]!.url.search).toBe("?live=1");
+      expect(init.live).toEqual({ pollMs: 1000 });
+      expect(init.name).toBe("hm0011 (live)");
+
+      state.head += 5n * SECOND;
+      expect(await source.getLiveBounds()).toEqual({
+        start: fromNanoSec(state.head - 900n * SECOND),
+        end: fromNanoSec(state.head),
+        held: true,
+      });
     });
 
-    // A read without an end stops at the last head reported.
-    await collect(
-      source.messageIterator({
-        topics: topics("/a"),
-        start: fromNanoSec(START),
-      }),
-    );
-    expect(requests.at(-1)!.url.searchParams.get("to")).toBe(String(head + 1n));
+    it("follows the head with a read that has no end, until its reader aborts", async () => {
+      const state = { head: START + 10n * SECOND };
+      const { source, reads } = await live(state);
+      const abort = new AbortController();
+      const iterator = source.messageIterator({ topics: topics("/a"), abort: abort.signal });
+
+      expect((await iterator.next()).value).toMatchObject({
+        type: "message-event",
+        msgEvent: { receiveTime: fromNanoSec(START) },
+      });
+      const firstHead = state.head;
+      expect((await iterator.next()).value).toEqual({
+        type: "stamp",
+        stamp: fromNanoSec(firstHead),
+      });
+
+      // At the head, the read waits for the head to move, then continues where it stopped.
+      const next = iterator.next();
+      state.head += 2n * SECOND;
+      await source.getLiveBounds();
+      expect((await next).value).toMatchObject({
+        type: "message-event",
+        msgEvent: { receiveTime: fromNanoSec(firstHead + 1n) },
+      });
+      expect((await iterator.next()).value).toEqual({
+        type: "stamp",
+        stamp: fromNanoSec(state.head),
+      });
+      expect(reads()).toEqual([
+        [String(START), String(firstHead + 1n)],
+        [String(firstHead + 1n), String(state.head + 1n)],
+      ]);
+
+      // An abort ends a waiting read without another request.
+      const waiting = iterator.next();
+      abort.abort();
+      expect(await waiting).toEqual({ done: true, value: undefined });
+      expect(reads()).toHaveLength(2);
+    });
+
+    it("starts a read without a start in the current window, and ends a read at its end", async () => {
+      const state = { head: START + 10n * SECOND, start: START + 4n * SECOND };
+      const { source, reads } = await live(state);
+      await source.getLiveBounds();
+
+      const results = await collect(
+        source.messageIterator({ topics: topics("/a"), end: fromNanoSec(START + 6n * SECOND) }),
+      );
+      expect(results.map((result) => result.type)).toEqual(["message-event", "stamp"]);
+      expect(reads()).toEqual([[String(START + 4n * SECOND), String(START + 6n * SECOND + 1n)]]);
+    });
+
+    it("ends quietly when its reader aborts during a request", async () => {
+      const { source, reads } = await live({ head: START + 10n * SECOND }, (_url, init) => {
+        // The response stalls until the request is aborted, as a fetch does.
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const fail = () => {
+              controller.error(new DOMException("The request was aborted", "AbortError"));
+            };
+            if (init?.signal?.aborted === true) {
+              fail();
+            }
+            init?.signal?.addEventListener("abort", fail);
+          },
+        });
+        return new Response(body);
+      });
+      const abort = new AbortController();
+      const iterator = source.messageIterator({ topics: topics("/a"), abort: abort.signal });
+
+      const next = iterator.next();
+      abort.abort();
+      expect(await next).toEqual({ done: true, value: undefined });
+      expect(reads()).toHaveLength(1);
+    });
   });
 });

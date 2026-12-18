@@ -439,6 +439,70 @@ describe("TimestampDatasetsBuilder", () => {
     });
   });
 
+  it("moves the points with a sliding start and drops those that left the window", async () => {
+    // A live session's start slides forward. x values count from the start, so each stored point
+    // must move with it to stay at its time on the axis.
+    const builder = new TimestampDatasetsBuilder();
+    builder.setSeries(
+      buildSeriesItems([
+        { enabled: true, timestampMethod: "receiveTime", value: "/foo.val" },
+        { enabled: true, timestampMethod: "headerStamp", value: "/foo.val" },
+      ]),
+    );
+    // The header stamps are one second after the receive times.
+    const message = (sec: number) => ({
+      topic: "/foo",
+      schemaName: "foo",
+      receiveTime: { sec, nsec: 0 },
+      sizeInBytes: 0,
+      message: { val: sec, header: { stamp: { sec: sec + 1, nsec: 0 } } },
+    });
+
+    const liveWindow = (sec: number) =>
+      buildPlayerState({ startTime: { sec, nsec: 0 }, endTime: { sec: sec + 10, nsec: 0 } });
+    expect(builder.handlePlayerState(liveWindow(100))).toEqual({
+      range: { min: 0, max: 10 },
+      datasetsChanged: false,
+    });
+    builder.handleMessageRange(
+      [100, 101, 102, 103].map(message),
+      { isReset: true },
+      {
+        sec: 100,
+        nsec: 0,
+      },
+    );
+
+    // A point read after the start slid counts from the new start.
+    expect(builder.handlePlayerState(liveWindow(102))).toEqual({
+      range: { min: 0, max: 10 },
+      datasetsChanged: true,
+    });
+    builder.handleMessageRange([message(104)], { isReset: false }, { sec: 102, nsec: 0 });
+
+    // The last point before the start stays, so that the line enters at the left edge.
+    const point = (x: number, val: number) => ({ x, y: val, value: val });
+    await expect(
+      builder.getViewportDatasets({
+        size: { width: 1_000, height: 1_000 },
+        bounds: {},
+      }),
+    ).resolves.toEqual({
+      pathsWithMismatchedDataLengths: new Set(),
+      datasetsByConfigIndex: [
+        expect.objectContaining({
+          data: [point(-1, 101), point(0, 102), point(1, 103), point(2, 104)],
+        }),
+        expect.objectContaining({
+          data: [point(-1, 100), point(0, 101), point(1, 102), point(2, 103), point(3, 104)],
+        }),
+      ],
+    });
+
+    // A start that does not move changes nothing.
+    expect(builder.handlePlayerState(liveWindow(102))?.datasetsChanged).toBe(false);
+  });
+
   it("computes derivative inside and outside of viewport", async () => {
     const builder = new TimestampDatasetsBuilder();
 
