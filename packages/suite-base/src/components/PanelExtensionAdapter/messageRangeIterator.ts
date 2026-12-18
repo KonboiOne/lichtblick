@@ -134,26 +134,30 @@ export function createMessageRangeIterator(params: CreateMessageRangeIteratorPar
           }
           const iterResult = next.value;
 
-          // Only process "message-event" type results
-          if (iterResult.type !== "message-event") {
+          if (iterResult.type === "message-event") {
+            const msgEvent = iterResult.msgEvent;
+
+            // If the topic is not in unconvertedSubscriptionTopics, skip conversion
+            if (unconvertedSubscriptionTopics.has(msgEvent.topic)) {
+              batchMessages.push(msgEvent);
+            }
+            // Apply message conversion if converters exist
+            if (topicSchemaConverters.size > 0) {
+              convertMessage(msgEvent, topicSchemaConverters, batchMessages, undefined, {
+                emitAlert,
+              });
+            }
+          } else if (iterResult.type !== "stamp") {
             continue;
           }
 
-          const msgEvent = iterResult.msgEvent;
-
-          // If the topic is not in unconvertedSubscriptionTopics, skip conversion
-          if (unconvertedSubscriptionTopics.has(msgEvent.topic)) {
-            batchMessages.push(msgEvent);
-          }
-          // Apply message conversion if converters exist
-          if (topicSchemaConverters.size > 0) {
-            convertMessage(msgEvent, topicSchemaConverters, batchMessages, undefined, {
-              emitAlert,
-            });
-          }
-
-          if (performance.now() - lastBatchTime > BATCH_INTERVAL_MS) {
-            // Yield the batch if it has been more than 16ms since the last yield
+          // Yield the batch if it has been more than 16ms since the last yield. A stamp says the
+          // source has read up to a time, and a live source may then wait for new data: the
+          // messages read so far go out now instead of with the next message.
+          if (
+            iterResult.type === "stamp" ||
+            performance.now() - lastBatchTime > BATCH_INTERVAL_MS
+          ) {
             if (batchMessages.length > 0) {
               // Stale guard: never hand a batch to the consumer after cancel.
               if (isAborted()) {

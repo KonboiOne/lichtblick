@@ -184,6 +184,41 @@ describe("createMessageRangeIterator", () => {
     expect(batches).toHaveLength(0);
   });
 
+  it("should yield the pending messages at a stamp", async () => {
+    // A stamp says the source read up to a time. A live source may then wait for new data, so the
+    // messages read so far must not wait for the next message.
+    const performanceNowSpy = jest.spyOn(performance, "now").mockReturnValue(0);
+    const messages = [1, 2, 3].map((sec) =>
+      MessageEventBuilder.messageEvent({ topic: mockTopic, receiveTime: { sec, nsec: 0 } }),
+    );
+    const results: IteratorResult[] = [
+      { type: "message-event", msgEvent: messages[0]! },
+      { type: "message-event", msgEvent: messages[1]! },
+      { type: "stamp", stamp: { sec: 2, nsec: 1 } },
+      { type: "stamp", stamp: { sec: 2, nsec: 2 } },
+      { type: "message-event", msgEvent: messages[2]! },
+    ];
+
+    try {
+      const { iterable } = createMessageRangeIterator({
+        topic: mockTopic,
+        rawBatchIterator: createMockRawBatchIterator(results),
+        sortedTopics: mockSortedTopics,
+        messageConverters: mockMessageConverters,
+      });
+
+      const batches: MessageEvent[][] = [];
+      for await (const batch of iterable) {
+        batches.push([...batch]);
+      }
+
+      // The second stamp has nothing to flush.
+      expect(batches).toEqual([[messages[0], messages[1]], [messages[2]]]);
+    } finally {
+      performanceNowSpy.mockRestore();
+    }
+  });
+
   it("should properly cancel during iteration", async () => {
     const mockMessages: MessageEvent[] = Array.from({ length: 10 }, (_, i) =>
       MessageEventBuilder.messageEvent({

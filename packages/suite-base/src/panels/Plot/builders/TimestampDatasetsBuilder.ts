@@ -8,7 +8,7 @@
 import * as Comlink from "@lichtblick/comlink";
 import { ComlinkWrap } from "@lichtblick/den/worker";
 import { MessagePath } from "@lichtblick/message-path";
-import { toSec, subtract as subtractTime } from "@lichtblick/rostime";
+import { areEqual, toSec, subtract as subtractTime } from "@lichtblick/rostime";
 import { Immutable, MessageEvent, Time } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
@@ -62,6 +62,8 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
   // True once handleMessageRange has been called — indicates a range-capable source (file/bag).
   // When true, handlePlayerState skips append-current since the full history comes from the range.
   #hasRangeSource = false;
+  // The start time that x values count from. A live session slides it forward.
+  #startTime?: Immutable<Time>;
 
   public constructor() {
     const worker = new Worker(
@@ -86,6 +88,15 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
 
     const msgEvents = activeData.messages;
     let datasetsChanged = false;
+
+    // The stored points move with the start, so that each stays at its time on the axis, and those
+    // that left the window are dropped. Points added from here on count from the new start.
+    if (this.#startTime && !areEqual(this.#startTime, activeData.startTime)) {
+      this.#pendingDispatch.push({ type: "rebase", startTime: activeData.startTime });
+      datasetsChanged = true;
+    }
+    this.#startTime = activeData.startTime;
+
     if (!this.#hasRangeSource && msgEvents.length > 0) {
       const { actions: seriesActions, datasetsChanged: seriesChanged } = buildCurrentSeriesActions(
         this.#series,

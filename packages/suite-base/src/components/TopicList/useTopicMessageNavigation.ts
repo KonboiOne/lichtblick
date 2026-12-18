@@ -26,6 +26,7 @@
 
 import { enableMapSet } from "immer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLatest } from "react-use";
 import { useImmer } from "use-immer";
 
 import Logger from "@lichtblick/log";
@@ -54,6 +55,7 @@ const logNavigationError = (direction: "next" | "previous", error: unknown): voi
 const selectCurrentTime = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.currentTime;
 const selectStartTime = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.startTime;
 const selectEndTime = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.endTime;
+const selectIsLive = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.isLive === true;
 const selectTopicStats = (ctx: MessagePipelineContext) => ctx.playerState.activeData?.topicStats;
 const selectSeekPlayback = (ctx: MessagePipelineContext) => ctx.seekPlayback;
 const selectPausePlayback = (ctx: MessagePipelineContext) => ctx.pausePlayback;
@@ -92,6 +94,11 @@ export function useTopicMessageNavigation({
   const currentTime = useMessagePipeline(selectCurrentTime);
   const startTime = useMessagePipeline(selectStartTime);
   const endTime = useMessagePipeline(selectEndTime);
+  const isLive = useMessagePipeline(selectIsLive);
+  // A live session's reads without an end follow the head and never finish, so the searches below
+  // stop at the end there. They read it when they start: it moves on every poll, and depending on
+  // it would restart a running search.
+  const latestEndTime = useLatest(endTime);
   const topicStats = useMessagePipeline(selectTopicStats);
   const seekPlayback = useMessagePipeline(selectSeekPlayback);
   const pausePlayback = useMessagePipeline(selectPausePlayback);
@@ -121,7 +128,9 @@ export function useTopicMessageNavigation({
 
   const discoverBoundaries = useCallback(
     async (signal: AbortSignal, topic: string) => {
-      const iterator = getBatchIterator(topic);
+      const iterator = isLive
+        ? getBatchIterator(topic, { end: latestEndTime.current })
+        : getBatchIterator(topic);
       if (!iterator) {
         return;
       }
@@ -144,7 +153,7 @@ export function useTopicMessageNavigation({
         updateBoundariesCache(topic, { first, last });
       }
     },
-    [getBatchIterator, updateBoundariesCache],
+    [getBatchIterator, isLive, latestEndTime, updateBoundariesCache],
   );
 
   useEffect(() => {
@@ -210,7 +219,10 @@ export function useTopicMessageNavigation({
     ): Promise<{ targetTime: Time; isLastMessage: boolean } | undefined> => {
       // OPTIMIZATION: Seek directly to currentTime instead of iterating from beginning
       // This is O(1) for indexed MCAP files vs O(n) for full iteration
-      const iterator = getBatchIterator(topicName, { start: current });
+      const iterator = getBatchIterator(topicName, {
+        start: current,
+        ...(isLive && { end: latestEndTime.current }),
+      });
       if (!iterator) {
         return undefined;
       }
@@ -245,7 +257,7 @@ export function useTopicMessageNavigation({
 
       return { targetTime, isLastMessage: !foundMessageAfterTarget };
     },
-    [getBatchIterator, topicName],
+    [getBatchIterator, isLive, latestEndTime, topicName],
   );
 
   const handleNextMessage = useCallback(async () => {

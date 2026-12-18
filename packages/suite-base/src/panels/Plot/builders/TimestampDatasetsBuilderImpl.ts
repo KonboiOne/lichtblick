@@ -5,6 +5,7 @@
 // License, v2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/
 
+import { toSec, subtract as subtractTime } from "@lichtblick/rostime";
 import { Immutable, Time } from "@lichtblick/suite";
 import {
   MAX_POINTS,
@@ -13,6 +14,7 @@ import {
 } from "@lichtblick/suite-base/components/TimeBasedChart/downsample";
 import { Bounds1D } from "@lichtblick/suite-base/components/TimeBasedChart/types";
 import { extendBounds1D } from "@lichtblick/suite-base/types/Bounds";
+import { TimestampMethod } from "@lichtblick/suite-base/util/time";
 
 import { CsvDataset, SeriesConfigKey, SeriesItem, Viewport } from "./IDatasetsBuilder";
 import { MAX_CURRENT_DATUMS_PER_SERIES, buildDatasetStyle, updateSeriesConfig } from "./utils";
@@ -63,8 +65,15 @@ type UpdateSeriesConfigAction = {
   seriesItems: SeriesItem[];
 };
 
+/** The start time that x values count from moved, as it does in a live session. */
+type RebaseAction = {
+  type: "rebase";
+  startTime: Time;
+};
+
 export type UpdateDataAction =
   | UpdateSeriesConfigAction
+  | RebaseAction
   | ResetSeriesFullAction
   | ResetSeriesCurrentAction
   | UpdateSeriesCurrentAction
@@ -88,6 +97,29 @@ function getDerivativeY(
     return Number.NaN;
   }
   return (item.y - prevY) / (item.x - prevX);
+}
+
+/**
+ * Recomputes the x values of `data` from their timestamps for a new start time. Drops the points
+ * before the start except the last one, which keeps a line entering the chart at its left edge.
+ */
+function rebaseData(
+  data: FullDatum[],
+  timestampMethod: TimestampMethod,
+  startTime: Immutable<Time>,
+): void {
+  let firstAfterStart: number | undefined;
+  for (const [idx, item] of data.entries()) {
+    const timestamp = timestampMethod === "headerStamp" ? item.headerStamp : item.receiveTime;
+    item.x = timestamp ? toSec(subtractTime(timestamp, startTime)) : Number.NaN;
+    if (firstAfterStart == undefined && item.x >= 0) {
+      firstAfterStart = idx;
+    }
+  }
+  const dropped = (firstAfterStart ?? data.length) - 1;
+  if (dropped > 0) {
+    data.splice(0, dropped);
+  }
 }
 
 export class TimestampDatasetsBuilderImpl {
@@ -401,6 +433,12 @@ export class TimestampDatasetsBuilderImpl {
       }
       case "update-series-config":
         this.#updateSeriesConfigAction(action.seriesItems);
+        break;
+      case "rebase":
+        for (const series of this.#seriesByKey.values()) {
+          rebaseData(series.full, series.config.timestampMethod, action.startTime);
+          rebaseData(series.current, series.config.timestampMethod, action.startTime);
+        }
         break;
     }
   }
