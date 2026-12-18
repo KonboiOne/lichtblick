@@ -45,7 +45,6 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
       };
     }
 
-    const range: Bounds1D = { min: 0, max: 0 };
     let datasetsChanged = false;
     for (const series of this.#seriesByKey.values()) {
       const mathFn = mathFunctionFor(series.parsed);
@@ -75,6 +74,13 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
       });
 
       series.dataset.data = pathItems;
+    }
+
+    // A frame often carries only other topics' messages. Series without a message in this frame
+    // keep their data, so the range covers every series and not only the updated ones. Otherwise
+    // the x axis collapses to [0, 0] until the series' topic arrives again, and the plot blinks.
+    const range: Bounds1D = { min: 0, max: 0 };
+    for (const series of this.#seriesByKey.values()) {
       range.max = Math.max(range.max, series.dataset.data.length - 1);
     }
 

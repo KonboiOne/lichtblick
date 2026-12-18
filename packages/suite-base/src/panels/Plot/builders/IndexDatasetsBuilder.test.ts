@@ -199,6 +199,46 @@ describe("IndexDatasetsBuilder", () => {
     });
   });
 
+  it("keeps the range of series whose topic is absent from a frame", () => {
+    const builder = new IndexDatasetsBuilder();
+
+    builder.setSeries(
+      buildSeriesItems([{ enabled: true, timestampMethod: "receiveTime", value: "/bar.val[:]" }]),
+    );
+
+    const first = builder.handlePlayerState(
+      buildPlayerState({
+        messages: [
+          {
+            topic: "/bar",
+            schemaName: "foo",
+            receiveTime: { sec: 0, nsec: 0 },
+            sizeInBytes: 0,
+            message: { val: [1, 2, 3] },
+          },
+        ],
+      }),
+    );
+
+    // The next frame has a message, but only from a topic that no series plots.
+    const second = builder.handlePlayerState(
+      buildPlayerState({
+        messages: [
+          {
+            topic: "/other",
+            schemaName: "foo",
+            receiveTime: { sec: 0, nsec: 50_000_000 },
+            sizeInBytes: 0,
+            message: { val: 7 },
+          },
+        ],
+      }),
+    );
+
+    expect(first?.range).toEqual({ min: 0, max: 2 });
+    expect(second).toEqual({ range: { min: 0, max: 2 }, datasetsChanged: false });
+  });
+
   it("should apply a math function", async () => {
     const builder = new IndexDatasetsBuilder();
 
