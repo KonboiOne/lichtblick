@@ -137,7 +137,15 @@ filter -> "{" simplePath:? "}"
 # Optional modifier at the end of a path, e.g. `.@derivative`, `.@abs` or `.@mul(3.6)`. Only the Plot panel
 # applies modifiers. A modifier may take one number argument in parentheses.
 modifier -> ".@" id:? modifierArgument:?
-  {% (d) => ({ name: d[1] || "", argument: d[2] ?? undefined }) %}
+  {% (d, _location, reject) => {
+    const name = d[1] || "";
+    const argument = d[2] ?? undefined;
+    // Keep bare .@ for autocomplete. The timestamp builder handles derivative by name alone.
+    if (argument != undefined && (!name || name === "derivative" || !Number.isFinite(argument))) {
+      return reject;
+    }
+    return { name, argument };
+  } %}
 
 modifierArgument -> "(" number ")" {% (d) => d[1] %}
 

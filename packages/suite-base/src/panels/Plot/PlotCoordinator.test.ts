@@ -446,6 +446,27 @@ describe("PlotCoordinator", () => {
       ]);
     });
 
+    it("applies the series modifier to the latest live legend value", () => {
+      const state = PlayerBuilder.playerState({ activeData: PlayerBuilder.activeData() });
+      plotCoordinator["series"] = [
+        {
+          parsed: {
+            topicName: state.activeData?.messages[0]?.topic,
+            modifier: "mul",
+            modifierArgument: 3.6,
+          },
+          configIndex: 0,
+        },
+      ] as SeriesItem[];
+      (simpleGetMessagePathDataItems as jest.Mock).mockReturnValueOnce([5, 10]);
+      const listener = jest.fn();
+      plotCoordinator.on("currentValuesChanged", listener);
+
+      plotCoordinator.handlePlayerState(state);
+
+      expect(listener).toHaveBeenCalledWith([36]);
+    });
+
     it("should not update currentValuesByConfigIndex", () => {
       const state = PlayerBuilder.playerState({
         activeData: PlayerBuilder.activeData(),

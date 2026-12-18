@@ -563,6 +563,10 @@ describe("parseRosPath", () => {
   });
 
   it("returns undefined for invalid strings", () => {
+    expect(parseMessagePath("/topic.a.@(2)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@derivative(2)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(1e309)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(-1e309)")).toBeUndefined();
     expect(parseMessagePath("/topic.a.@mul()")).toBeUndefined();
     expect(parseMessagePath("/topic.a.@mul(abc)")).toBeUndefined();
     expect(parseMessagePath("/topic.a.@mul(3.)")).toBeUndefined();
