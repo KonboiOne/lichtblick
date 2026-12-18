@@ -126,6 +126,9 @@ type IterablePlayerOptions = {
   // Optional player name
   name?: string;
 
+  // Optional number of files opened by this player
+  fileCount?: number;
+
   // Optional set of key/values to store with url handling
   urlParams?: Record<string, string | string[]>;
 
@@ -165,6 +168,7 @@ type IterablePlayerState =
 export class IterablePlayer implements Player {
   #urlParams?: Record<string, string | string[]>;
   #name?: string;
+  readonly #fileCount?: number;
   #nextState?: IterablePlayerState;
   #state: IterablePlayerState = "preinit";
   #runningState: boolean = false;
@@ -273,6 +277,7 @@ export class IterablePlayer implements Player {
       urlParams,
       source,
       name,
+      fileCount,
       enablePreload,
       sourceId,
       readAheadDuration = { sec: 10, nsec: 0 },
@@ -295,6 +300,7 @@ export class IterablePlayer implements Player {
     }
 
     this.#name = name;
+    this.#fileCount = fileCount;
     this.#urlParams = urlParams;
     this.#metricsCollector = metricsCollector ?? new NoopMetricsCollector();
     this.#metricsCollector.playerConstructed();
@@ -1135,6 +1141,7 @@ export class IterablePlayer implements Player {
     if (this.#hasError) {
       await this.#listener({
         name: this.#name,
+        ...(this.#fileCount != undefined && { fileCount: this.#fileCount }),
         presence: PlayerPresence.ERROR,
         progress: {},
         capabilities: this.#capabilities,
@@ -1185,6 +1192,7 @@ export class IterablePlayer implements Player {
 
     const data: PlayerState = {
       name: this.#name,
+      ...(this.#fileCount != undefined && { fileCount: this.#fileCount }),
       presence: this.#presence,
       progress: this.#progress,
       capabilities: this.#capabilities,
