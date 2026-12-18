@@ -28,9 +28,8 @@ import type {
   UpdateDataAction,
 } from "./TimestampDatasetsBuilderImpl";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
-import { MATH_FUNCTIONS } from "../constants";
 import { resolveChartDatum } from "../utils/datum";
-import { MathFunction } from "../utils/mathFunctions";
+import { MathFunction, mathFunctionFor } from "../utils/mathFunctions";
 
 // If the datasets builder is garbage collected we also need to cleanup the worker
 // This registry ensures the worker is cleaned up when the builder is garbage collected
@@ -102,9 +101,7 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
         this.#series,
         { didSeek, hasRangeSource: this.#hasRangeSource },
         (config) => {
-          const mathFn = config.parsed.modifier
-            ? MATH_FUNCTIONS[config.parsed.modifier]
-            : undefined;
+          const mathFn = mathFunctionFor(config.parsed);
           return readMessagePathItems(
             msgEvents,
             config.parsed,
@@ -136,7 +133,7 @@ export class TimestampDatasetsBuilder implements IDatasetsBuilder {
     }
 
     const actions = buildFullSeriesActions(this.#series, topic, options, (config) => {
-      const mathFn = config.parsed.modifier ? MATH_FUNCTIONS[config.parsed.modifier] : undefined;
+      const mathFn = mathFunctionFor(config.parsed);
       return readMessagePathItems(
         messages,
         config.parsed,

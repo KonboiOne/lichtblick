@@ -69,7 +69,10 @@ export type MessagePath = {
    */
   topicNameRepr: string;
   messagePath: MessagePathPart[];
+  /** Name after `.@`, such as `derivative`, `abs` or `mul`. Only the Plot panel applies it. */
   modifier?: string;
+  /** Number argument of the modifier, such as 3.6 in `.@mul(3.6)`. */
+  modifierArgument?: number;
 };
 
 // "Structure items" are a more useful version of `datatypes`. They can be

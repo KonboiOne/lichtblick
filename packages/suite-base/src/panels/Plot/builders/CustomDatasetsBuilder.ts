@@ -29,7 +29,7 @@ import {
 } from "./IDatasetsBuilder";
 import { buildCurrentSeriesActions, buildFullSeriesActions } from "./utils";
 import { resolveChartDatum } from "../utils/datum";
-import { MathFunction, mathFunctions } from "../utils/mathFunctions";
+import { MathFunction, mathFunctionFor } from "../utils/mathFunctions";
 
 type CustomDatasetsSeriesItem = {
   config: Immutable<SeriesItem>;
@@ -106,7 +106,7 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
         this.#series,
         { didSeek, hasRangeSource: this.#hasRangeSource },
         (config) => {
-          const mathFn = config.parsed.modifier ? mathFunctions[config.parsed.modifier] : undefined;
+          const mathFn = mathFunctionFor(config.parsed);
           return readMessagePathItems(msgEvents, config.parsed, mathFn);
         },
       );
@@ -162,7 +162,7 @@ export class CustomDatasetsBuilder implements IDatasetsBuilder {
     }
 
     const actions = buildFullSeriesActions(this.#series, topic, options, (config) => {
-      const mathFn = config.parsed.modifier ? mathFunctions[config.parsed.modifier] : undefined;
+      const mathFn = mathFunctionFor(config.parsed);
       return readMessagePathItems(messages, config.parsed, mathFn);
     });
     this.#pendingDispatch.push(...(actions as UpdateDataAction[]));
@@ -216,7 +216,7 @@ function parseXPathItems(
   messages: Immutable<MessageEvent[]>,
   xParsedPath: Immutable<MessagePath>,
 ): ValueItem[] {
-  const mathFn = xParsedPath.modifier ? mathFunctions[xParsedPath.modifier] : undefined;
+  const mathFn = mathFunctionFor(xParsedPath);
   return readMessagePathItems(messages, xParsedPath, mathFn);
 }
 

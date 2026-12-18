@@ -11,7 +11,7 @@ import { filterMap } from "@lichtblick/den/collection";
 import { MessagePath } from "@lichtblick/message-path";
 import { Immutable } from "@lichtblick/suite";
 import { simpleGetMessagePathDataItems } from "@lichtblick/suite-base/components/MessagePathSyntax/simpleGetMessagePathDataItems";
-import { mathFunctions } from "@lichtblick/suite-base/panels/Plot/utils/mathFunctions";
+import { mathFunctionFor } from "@lichtblick/suite-base/panels/Plot/utils/mathFunctions";
 import { PlayerState } from "@lichtblick/suite-base/players/types";
 
 import {
@@ -55,9 +55,7 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
 
     let datasetsChanged = false;
     {
-      const xAxisMathFn =
-        (this.#xParsedPath.modifier ? mathFunctions[this.#xParsedPath.modifier] : undefined) ??
-        _.identity<number>;
+      const xAxisMathFn = mathFunctionFor(this.#xParsedPath) ?? _.identity<number>;
 
       const msgEvent = lastMatchingTopic(msgEvents, this.#xParsedPath.topicName);
       if (msgEvent) {
@@ -81,7 +79,7 @@ export class CurrentCustomDatasetsBuilder implements IDatasetsBuilder {
     }
 
     for (const series of this.#seriesByKey.values()) {
-      const mathFn = series.parsed.modifier ? mathFunctions[series.parsed.modifier] : undefined;
+      const mathFn = mathFunctionFor(series.parsed);
 
       const msgEvent = lastMatchingTopic(msgEvents, series.parsed.topicName);
       if (!msgEvent) {

@@ -22,8 +22,12 @@ export function stringifyMessagePath(path: Immutable<MessagePath>): string {
   return (
     path.topicNameRepr +
     path.messagePath.map(stringifyMessagePathPart).join("") +
-    (path.modifier ? `.@${path.modifier}` : "")
+    (path.modifier ? `.@${path.modifier}${modifierArgumentToString(path.modifierArgument)}` : "")
   );
+}
+
+function modifierArgumentToString(argument: number | undefined): string {
+  return argument == undefined ? "" : `(${argument})`;
 }
 
 function stringifyMessagePathPart(part: Immutable<MessagePathPart>): string {

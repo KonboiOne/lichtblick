@@ -439,6 +439,68 @@ describe("TimestampDatasetsBuilder", () => {
     });
   });
 
+  it("applies math modifiers, including those with a number argument, to full data", async () => {
+    const builder = new TimestampDatasetsBuilder();
+
+    builder.setSeries(
+      buildSeriesItems([
+        { enabled: true, timestampMethod: "receiveTime", value: "/foo.val.@mul(3.6)" },
+        { enabled: true, timestampMethod: "receiveTime", value: "/foo.val.@add(-90)" },
+        { enabled: true, timestampMethod: "receiveTime", value: "/foo.val.@negative" },
+      ]),
+    );
+
+    builder.handleMessageRange(
+      [
+        {
+          topic: "/foo",
+          schemaName: "foo",
+          receiveTime: { sec: 0, nsec: 0 },
+          sizeInBytes: 0,
+          message: { val: 5 },
+        },
+        {
+          topic: "/foo",
+          schemaName: "foo",
+          receiveTime: { sec: 1, nsec: 0 },
+          sizeInBytes: 0,
+          message: { val: 10 },
+        },
+      ],
+      { isReset: false },
+      { sec: 0, nsec: 0 },
+    );
+
+    await expect(
+      builder.getViewportDatasets({
+        size: { width: 1_000, height: 1_000 },
+        bounds: {},
+      }),
+    ).resolves.toEqual({
+      pathsWithMismatchedDataLengths: new Set(),
+      datasetsByConfigIndex: [
+        expect.objectContaining({
+          data: [
+            { x: 0, y: 18, value: 18 },
+            { x: 1, y: 36, value: 36 },
+          ],
+        }),
+        expect.objectContaining({
+          data: [
+            { x: 0, y: -85, value: -85 },
+            { x: 1, y: -80, value: -80 },
+          ],
+        }),
+        expect.objectContaining({
+          data: [
+            { x: 0, y: -5, value: -5 },
+            { x: 1, y: -10, value: -10 },
+          ],
+        }),
+      ],
+    });
+  });
+
   it("moves the points with a sliding start and drops those that left the window", async () => {
     // A live session's start slides forward. x values count from the start, so each stored point
     // must move with it to stay at its time on the axis.
