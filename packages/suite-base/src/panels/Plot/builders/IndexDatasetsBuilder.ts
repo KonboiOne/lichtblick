@@ -45,7 +45,6 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
       };
     }
 
-    const range: Bounds1D = { min: 0, max: 0 };
     let datasetsChanged = false;
     for (const series of this.#seriesByKey.values()) {
       const mathFn = mathFunctionFor(series.parsed);
@@ -75,10 +74,12 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
       });
 
       series.dataset.data = pathItems;
-      range.max = Math.max(range.max, series.dataset.data.length - 1);
     }
 
-    this.#range = range;
+    if (datasetsChanged || !this.#range) {
+      this.#updateRange();
+    }
+
     return {
       range: this.#range,
       datasetsChanged,
@@ -87,6 +88,21 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
 
   public setSeries(series: Immutable<SeriesItem[]>): void {
     this.#seriesByKey = setSeries(this.#seriesByKey, series);
+    // Visibility can change while playback is paused and the next frame is empty.
+    if (this.#range) {
+      this.#updateRange();
+    }
+  }
+
+  #updateRange(): void {
+    // Visible series retain their data across frames that only carry other topics.
+    let max = 0;
+    for (const series of this.#seriesByKey.values()) {
+      if (series.enabled) {
+        max = Math.max(max, series.dataset.data.length - 1);
+      }
+    }
+    this.#range = { min: 0, max };
   }
 
   // We don't use the viewport because we do not do any downsampling on the assumption that

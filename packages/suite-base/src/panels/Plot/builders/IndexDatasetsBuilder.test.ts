@@ -199,6 +199,73 @@ describe("IndexDatasetsBuilder", () => {
     });
   });
 
+  it("keeps the range of series whose topic is absent from a frame", () => {
+    const builder = new IndexDatasetsBuilder();
+
+    builder.setSeries(
+      buildSeriesItems([{ enabled: true, timestampMethod: "receiveTime", value: "/bar.val[:]" }]),
+    );
+
+    const first = builder.handlePlayerState(
+      buildPlayerState({
+        messages: [
+          {
+            topic: "/bar",
+            schemaName: "foo",
+            receiveTime: { sec: 0, nsec: 0 },
+            sizeInBytes: 0,
+            message: { val: [1, 2, 3] },
+          },
+        ],
+      }),
+    );
+
+    // The next frame has a message, but only from a topic that no series plots.
+    const second = builder.handlePlayerState(
+      buildPlayerState({
+        messages: [
+          {
+            topic: "/other",
+            schemaName: "foo",
+            receiveTime: { sec: 0, nsec: 50_000_000 },
+            sizeInBytes: 0,
+            message: { val: 7 },
+          },
+        ],
+      }),
+    );
+
+    expect(first?.range).toEqual({ min: 0, max: 2 });
+    expect(second).toEqual({ range: { min: 0, max: 2 }, datasetsChanged: false });
+  });
+
+  it("uses only visible series for the range and restores cached data when re-enabled", () => {
+    const builder = new IndexDatasetsBuilder();
+    const short = { value: "/short.val[:]" };
+    const long = { value: "/long.val[:]" };
+    const series = buildSeriesItems([short, long]);
+    builder.setSeries(series);
+
+    const message = (topic: string, val: number[]) => ({
+      topic,
+      schemaName: "foo",
+      receiveTime: { sec: 0, nsec: 0 },
+      sizeInBytes: 0,
+      message: { val },
+    });
+    const shortFrame = buildPlayerState({ messages: [message("/short", [1, 2])] });
+    const longFrame = buildPlayerState({ messages: [message("/long", [1, 2, 3, 4])] });
+    builder.handlePlayerState(longFrame);
+    expect(builder.handlePlayerState(shortFrame)?.range).toEqual({ min: 0, max: 3 });
+
+    builder.setSeries(buildSeriesItems([short, { ...long, enabled: false }]));
+    expect(builder.handlePlayerState(buildPlayerState())?.range).toEqual({ min: 0, max: 1 });
+    expect(builder.handlePlayerState(shortFrame)?.range).toEqual({ min: 0, max: 1 });
+
+    builder.setSeries(series);
+    expect(builder.handlePlayerState(buildPlayerState())?.range).toEqual({ min: 0, max: 3 });
+  });
+
   it("should apply a math function", async () => {
     const builder = new IndexDatasetsBuilder();
 
