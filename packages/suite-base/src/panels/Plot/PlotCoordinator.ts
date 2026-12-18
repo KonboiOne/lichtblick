@@ -42,6 +42,8 @@ import {
   YScale,
 } from "./types";
 import { isReferenceLinePlotPathType, PlotConfig } from "./utils/config";
+import { resolveChartDatum } from "./utils/datum";
+import { mathFunctionFor } from "./utils/mathFunctions";
 import { pathToSubscribePayload } from "./utils/subscription";
 import { getSlidingWindow, getSlidingWindowBounds } from "./utils/timeWindow";
 
@@ -185,7 +187,11 @@ export class PlotCoordinator extends EventEmitter<PlotCoordinatorEventTypes> {
         }
         const items = simpleGetMessagePathDataItems(msgEvent, seriesItem.parsed);
         if (items.length > 0) {
-          this.currentValuesByConfigIndex[seriesItem.configIndex] = items[items.length - 1];
+          const item = items[items.length - 1];
+          const mathFn = mathFunctionFor(seriesItem.parsed);
+          this.currentValuesByConfigIndex[seriesItem.configIndex] = mathFn
+            ? resolveChartDatum(item, mathFn)?.value
+            : item;
           break;
         }
       }

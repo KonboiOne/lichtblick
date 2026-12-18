@@ -70,7 +70,7 @@ All builders implement `IDatasetsBuilder`. The correct builder is selected by `P
 **Downsampling:** `downsampleTimeseries()` (line plots, preserves shape) or `downsampleScatter()` (scatter-only, culls off-screen points).  
 **Unique capabilities:**
 - Only builder that supports the `derivative` modifier (computes dy/dx per point; first datum is always dropped).
-- Supports all other math modifiers: `abs`, `acos`, `asin`, `atan`, `ceil`, `cos`, `log`, `log1p`, `log2`, `log10`, `round`, `sign`.
+- Supports the math modifiers that every builder resolves through `mathFunctionFor` (`utils/mathFunctions.ts`): `abs`, `acos`, `asin`, `atan`, `ceil`, `cos`, `log`, `log1p`, `log2`, `log10`, `round`, `sign`, `sin`, `sqrt`, `tan`, `trunc`, `negative`, `deg2rad`, `rad2deg`, and the modifiers with a number argument `add(n)`, `sub(n)`, `mul(n)` and `div(n)`, as in `.@mul(3.6)`.
 - Distinguishes preloaded (bag/file) data from UserScript output — preloaded data comes in via range subscriptions; UserScript output is current-frame only.
 
 **Use when:** the user wants a classic time-series chart — sensor values, performance metrics, or any data evolving over time.

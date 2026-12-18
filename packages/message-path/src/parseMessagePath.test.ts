@@ -542,7 +542,36 @@ describe("parseRosPath", () => {
     expect(parseMessagePath("blah.blah")).toBeDefined();
   });
 
+  it("parses modifiers with a number argument", () => {
+    expect(parseMessagePath("/topic.speed.@mul(3.6)")).toEqual({
+      topicName: "/topic",
+      topicNameRepr: "/topic",
+      messagePath: [{ type: "name", name: "speed", repr: "speed" }],
+      modifier: "mul",
+      modifierArgument: 3.6,
+    });
+    expect(parseMessagePath("/topic.slope[0].value.@add(-90)")).toMatchObject({
+      modifier: "add",
+      modifierArgument: -90,
+    });
+    expect(parseMessagePath("/topic.a.@mul(1e-3)")).toMatchObject({ modifierArgument: 0.001 });
+    expect(parseMessagePath("/topic.a.@mul(2.5E+2)")).toMatchObject({ modifierArgument: 250 });
+    // A modifier without an argument has no modifierArgument.
+    expect(parseMessagePath("/topic.a.@abs")).toEqual(
+      expect.not.objectContaining({ modifierArgument: expect.anything() }),
+    );
+  });
+
   it("returns undefined for invalid strings", () => {
+    expect(parseMessagePath("/topic.a.@(2)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@derivative(2)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(1e309)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(-1e309)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul()")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(abc)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(3.)")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(3.6")).toBeUndefined();
+    expect(parseMessagePath("/topic.a.@mul(1, 2)")).toBeUndefined();
     expect(parseMessagePath("[100]")).toBeUndefined();
     expect(parseMessagePath("[-100]")).toBeUndefined();
     expect(parseMessagePath("/topic.no.2d.arrays[0][1]")).toBeUndefined();

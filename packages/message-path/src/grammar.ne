@@ -14,7 +14,7 @@
 #
 # For more examples, please see parseRosPath.test.js
 main -> topicName messagePath:? modifier:?
-  {% (d) => ({ topicName: d[0].value, topicNameRepr: d[0].repr, messagePath: d[1] || [], modifier: d[2] }) %}
+  {% (d) => ({ topicName: d[0].value, topicNameRepr: d[0].repr, messagePath: d[1] || [], modifier: d[2] && d[2].name, modifierArgument: d[2] ? d[2].argument : undefined }) %}
 
 ## Primitives
 
@@ -134,7 +134,21 @@ filter -> "{" simplePath:? "}"
             %}
 
 ## Modifier.
-# Optional modifier at the end of a path, e.g. `.@derivative` or Math modifiers. Currently only used by the Plot
-# panel, and we should either deprecate this or actually support it properly.
-modifier -> ".@" id:?
-  {% (d) => d[1] || "" %}
+# Optional modifier at the end of a path, e.g. `.@derivative`, `.@abs` or `.@mul(3.6)`. Only the Plot panel
+# applies modifiers. A modifier may take one number argument in parentheses.
+modifier -> ".@" id:? modifierArgument:?
+  {% (d, _location, reject) => {
+    const name = d[1] || "";
+    const argument = d[2] ?? undefined;
+    // Keep bare .@ for autocomplete. The timestamp builder handles derivative by name alone.
+    if (argument != undefined && (!name || name === "derivative" || !Number.isFinite(argument))) {
+      return reject;
+    }
+    return { name, argument };
+  } %}
+
+modifierArgument -> "(" number ")" {% (d) => d[1] %}
+
+# A decimal number such as `3.6`, `-90` or `1e-3`.
+number -> "-":? [0-9]:+ ("." [0-9]:+):? ([eE] [+-]:? [0-9]:+):?
+  {% (d) => Number(d.flat(Infinity).filter((part) => part != undefined).join("")) %}
