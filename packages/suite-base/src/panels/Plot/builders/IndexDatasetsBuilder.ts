@@ -76,15 +76,10 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
       series.dataset.data = pathItems;
     }
 
-    // A frame often carries only other topics' messages. Series without a message in this frame
-    // keep their data, so the range covers every series and not only the updated ones. Otherwise
-    // the x axis collapses to [0, 0] until the series' topic arrives again, and the plot blinks.
-    const range: Bounds1D = { min: 0, max: 0 };
-    for (const series of this.#seriesByKey.values()) {
-      range.max = Math.max(range.max, series.dataset.data.length - 1);
+    if (datasetsChanged || !this.#range) {
+      this.#updateRange();
     }
 
-    this.#range = range;
     return {
       range: this.#range,
       datasetsChanged,
@@ -93,6 +88,21 @@ export class IndexDatasetsBuilder implements IDatasetsBuilder {
 
   public setSeries(series: Immutable<SeriesItem[]>): void {
     this.#seriesByKey = setSeries(this.#seriesByKey, series);
+    // Visibility can change while playback is paused and the next frame is empty.
+    if (this.#range) {
+      this.#updateRange();
+    }
+  }
+
+  #updateRange(): void {
+    // Visible series retain their data across frames that only carry other topics.
+    let max = 0;
+    for (const series of this.#seriesByKey.values()) {
+      if (series.enabled) {
+        max = Math.max(max, series.dataset.data.length - 1);
+      }
+    }
+    this.#range = { min: 0, max };
   }
 
   // We don't use the viewport because we do not do any downsampling on the assumption that
