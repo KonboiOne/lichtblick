@@ -1,0 +1,36 @@
+name: Check upstream Lichtblick release
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag (blank checks the latest stable release)"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: lichtblick-upstream-release
+
+jobs:
+  check:
+    if: github.repository == 'KonboiOne/lichtblick' && github.ref == 'refs/heads/records-ingestor-refresh'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: records-ingestor-refresh
+          fetch-depth: 0
+
+      - name: Check release and prepare upgrade
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ inputs.tag }}
+        run: bash .github/workflows/scripts/check-upstream-release.sh
