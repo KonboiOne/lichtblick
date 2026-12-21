@@ -1,0 +1,36 @@
+// Renovate configuration of the KonboiOne fork. It covers only the Dockerfile: the npm packages and
+// GitHub Actions follow upstream Lichtblick. KonboiOne/ops-infra runs Renovate on this repository
+// (.github/workflows/renovate.yaml there), so no app key is stored in this public fork.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended'],
+  // Renovate skips forks unless told otherwise.
+  forkProcessing: 'enabled',
+  // Issues are disabled on this repository, so there is nowhere to keep a dashboard.
+  dependencyDashboard: { enabled: false },
+  enabledManagers: ['dockerfile', 'custom.regex'],
+  includePaths: ['Dockerfile'],
+  timezone: 'Europe/Paris',
+  schedule: ['before 9am on monday'],
+  labels: ['dependencies'],
+  semanticCommits: 'enabled',
+  semanticCommitType: 'chore',
+  semanticCommitScope: 'docker',
+  customManagers: [
+    {
+      // node images since Node 25 ship no corepack, so the Dockerfile installs a pinned one.
+      customType: 'regex',
+      managerFilePatterns: ['Dockerfile'],
+      matchStrings: ['npm install --global (?<depName>corepack)@(?<currentValue>\\d+\\.\\d+\\.\\d+)'],
+      datasourceTemplate: 'npm',
+    },
+  ],
+  packageRules: [
+    {
+      matchManagers: ['dockerfile'],
+      prBodyNotes: [
+        'The production image builds from the ACR copy of this tag. Before merging, update the same tag in `.github/mirrored-base-images.txt` of KonboiOne/ops-infra and run **Mirror images to ACR**. Otherwise the Lichtblick promotion in KonboiOne/ops-apps cannot build the image.',
+      ],
+    },
+  ],
+}
