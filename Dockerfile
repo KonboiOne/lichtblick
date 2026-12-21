@@ -1,10 +1,12 @@
 # Build stage
 ARG BASE_IMAGE_REGISTRY=docker.io
-FROM ${BASE_IMAGE_REGISTRY}/library/node:24 AS build
+FROM ${BASE_IMAGE_REGISTRY}/library/node:26 AS build
 WORKDIR /src
 COPY . ./
 
-RUN corepack enable
+# Node 25 and later ship neither corepack nor yarn, so install corepack to
+# provide the yarn version pinned in package.json.
+RUN npm install --global corepack@0.37.0 && corepack enable
 RUN yarn install --immutable
 
 RUN yarn run web:build:prod
